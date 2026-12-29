@@ -47,4 +47,10 @@ return [
         'redirect' => env('FACEBOOK_REDIRECT_URI'),
     ],
 
+    'cloudinary' => [
+    'cloud_name' => env('naagvxzc'),
+    'api_key' => env('269198357444423'),
+    'api_secret' => env('Pgwh4M9HV0x9eTADDainqiGn8rg'),
+],
+
 ];
