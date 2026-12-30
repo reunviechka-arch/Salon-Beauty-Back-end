@@ -14,6 +14,8 @@ class Service extends Model
         'duration',
         'price',
         'is_active',
+        'image_url',
+        'image_public_id',
     ];
 
     protected $casts = [

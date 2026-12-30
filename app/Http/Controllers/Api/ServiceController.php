@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Service;
+use Cloudinary\Cloudinary;
 use Illuminate\Http\Request;
 
 class ServiceController extends Controller
@@ -59,7 +60,17 @@ class ServiceController extends Controller
             'duration' => 'required|integer|min:5|max:480',
             'price' => 'required|numeric|min:0',
             'is_active' => 'boolean',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'image_url' => 'nullable|url|max:2048',
         ]);
+
+        if ($request->hasFile('image')) {
+            $uploaded = $this->uploadToCloudinary($request->file('image'));
+            $validated['image_url'] = $uploaded['secure_url'];
+            $validated['image_public_id'] = $uploaded['public_id'];
+        }
+
+        unset($validated['image']);
 
         $service = Service::create($validated);
 
@@ -72,7 +83,7 @@ class ServiceController extends Controller
     public function update(Request $request, $id)
     {
         $service = Service::find($id);
-        if (!$service) {
+        if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
         }
 
@@ -82,7 +93,21 @@ class ServiceController extends Controller
             'duration' => 'required|integer|min:5|max:480',
             'price' => 'required|numeric|min:0',
             'is_active' => 'boolean',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'image_url' => 'nullable|url|max:2048',
         ]);
+
+        if ($request->hasFile('image')) {
+            if (! empty($service->image_public_id)) {
+                $this->deleteFromCloudinary($service->image_public_id);
+            }
+
+            $uploaded = $this->uploadToCloudinary($request->file('image'));
+            $validated['image_url'] = $uploaded['secure_url'];
+            $validated['image_public_id'] = $uploaded['public_id'];
+        }
+
+        unset($validated['image']);
 
         $service->update($validated);
 
@@ -92,11 +117,29 @@ class ServiceController extends Controller
         ]);
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $service = Service::find($id);
-        if (!$service) {
+        if (! $service) {
             return response()->json(['message' => 'Service not found.'], 404);
+        }
+
+        // ប្រើ ?force_delete=1 បើចង់លុប record និងរូបចេញពី Cloudinary ពិតប្រាកដ
+        if ($request->boolean('force_delete')) {
+            if (! empty($service->image_public_id)) {
+                $this->deleteFromCloudinary($service->image_public_id);
+            }
+
+            $serviceId = $service->service_id;
+            $service->delete();
+
+            return response()->json([
+                'data' => [
+                    'service_id' => $serviceId,
+                    'deleted' => true,
+                ],
+                'message' => 'Service permanently deleted',
+            ]);
         }
 
         $service->update(['is_active' => false]);
@@ -108,5 +151,49 @@ class ServiceController extends Controller
             ],
             'message' => 'Service deactivated',
         ]);
+    }
+
+    private function cloudinaryClient(): Cloudinary
+    {
+        $cloudUrl = config('services.cloudinary.url') ?: env('CLOUDINARY_URL');
+
+        if ($cloudUrl) {
+            return new Cloudinary($cloudUrl);
+        }
+
+        return new Cloudinary([
+            'cloud' => [
+                'cloud_name' => config('services.cloudinary.cloud_name', env('CLOUDINARY_CLOUD_NAME')),
+                'api_key' => config('services.cloudinary.api_key', env('CLOUDINARY_API_KEY')),
+                'api_secret' => config('services.cloudinary.api_secret', env('CLOUDINARY_API_SECRET')),
+            ],
+            'url' => [
+                'secure' => true,
+            ],
+        ]);
+    }
+
+    private function uploadToCloudinary($file): array
+    {
+        $result = $this->cloudinaryClient()
+            ->uploadApi()
+            ->upload($file->getRealPath(), [
+                'folder' => 'belle_salon/services',
+                'resource_type' => 'image',
+            ]);
+
+        return [
+            'secure_url' => $result['secure_url'],
+            'public_id' => $result['public_id'],
+        ];
+    }
+
+    private function deleteFromCloudinary(string $publicId): void
+    {
+        $this->cloudinaryClient()
+            ->uploadApi()
+            ->destroy($publicId, [
+                'resource_type' => 'image',
+            ]);
     }
 }
