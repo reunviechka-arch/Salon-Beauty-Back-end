@@ -14,10 +14,11 @@ class ServiceController extends Controller
         $query = Service::query();
 
         $user = $request->user('sanctum'); // null បើជាអ្នកមើលមិនទាន់ login
+        $isAdmin = $user && $user->role === 'admin';
 
-        if ($user && $user->role === 'admin' && $request->has('is_active')) {
+        if ($isAdmin && $request->has('is_active')) {
             $query->where('is_active', filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN));
-        } else {
+        } elseif (! $isAdmin) {
             $query->where('is_active', true);
         }
 
@@ -26,7 +27,14 @@ class ServiceController extends Controller
         }
 
         $perPage = (int) $request->input('per_page', 15);
-        $paginated = $query->orderBy('service_id')->paginate($perPage);
+
+        if ($isAdmin) {
+            $query->orderBy('service_id', 'desc');
+        } else {
+            $query->orderBy('service_id');
+        }
+
+        $paginated = $query->paginate($perPage);
 
         return response()->json([
             'data' => $paginated->items(),
