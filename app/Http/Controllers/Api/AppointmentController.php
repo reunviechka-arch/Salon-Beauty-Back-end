@@ -73,11 +73,11 @@ class AppointmentController extends Controller
     public function show(Request $request, $id)
     {
         $appointment = Appointment::with(['customer', 'stylist', 'service', 'payment'])->find($id);
-        if (!$appointment) {
+        if (! $appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
-        if (!$this->canViewAppointment($request->user(), $appointment)) {
+        if (! $this->canViewAppointment($request->user(), $appointment)) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
@@ -93,6 +93,7 @@ class AppointmentController extends Controller
             'service_id' => 'required|integer|exists:services,service_id',
             'appointment_date' => 'required|date_format:Y-m-d',
             'start_time' => 'required|date_format:H:i',
+            'notes' => 'nullable|string|max:2000',
         ];
         if (in_array($user->role, ['admin', 'receptionist'], true)) {
             $rules['customer_id'] = 'required|integer|exists:customers,customer_id';
@@ -102,7 +103,13 @@ class AppointmentController extends Controller
         $validated = $request->validate($rules);
 
         if ($user->role === 'customer') {
-            $customer = Customer::where('user_id', $user->user_id)->firstOrFail();
+            $customer = Customer::where('user_id', $user->user_id)->first();
+            if (! $customer) {
+                return response()->json([
+                    'message' => 'Your account is not linked to a customer profile.',
+                    'code' => 'CUSTOMER_PROFILE_NOT_FOUND',
+                ], 422);
+            }
             $customerId = $customer->customer_id;
             $initialStatus = 'pending';
         } else {
@@ -115,7 +122,7 @@ class AppointmentController extends Controller
             $stylist = Stylist::findOrFail($validated['stylist_id']);
 
             $startTime = $validated['start_time'];
-            $endTime = Carbon::parse($validated['appointment_date'] . ' ' . $startTime)
+            $endTime = Carbon::parse($validated['appointment_date'].' '.$startTime)
                 ->addMinutes($service->duration)
                 ->format('H:i');
 
@@ -139,6 +146,7 @@ class AppointmentController extends Controller
                 'start_time' => $startTime,
                 'end_time' => $endTime,
                 'status' => $initialStatus,
+                'notes' => $validated['notes'] ?? null,
             ]);
 
             AppointmentStatusHistory::create([
@@ -160,7 +168,7 @@ class AppointmentController extends Controller
     public function confirm(Request $request, $id)
     {
         $appointment = Appointment::find($id);
-        if (!$appointment) {
+        if (! $appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
@@ -194,14 +202,14 @@ class AppointmentController extends Controller
     public function reschedule(Request $request, $id)
     {
         $appointment = Appointment::with('service')->find($id);
-        if (!$appointment) {
+        if (! $appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
         $user = $request->user();
         if ($user->role === 'customer') {
             $customer = Customer::where('user_id', $user->user_id)->first();
-            if (!$customer || $appointment->customer_id !== $customer->customer_id) {
+            if (! $customer || $appointment->customer_id !== $customer->customer_id) {
                 return response()->json(['message' => 'Forbidden.'], 403);
             }
             if ($this->isLessThanTwoHoursBeforeStart($appointment)) {
@@ -224,7 +232,7 @@ class AppointmentController extends Controller
             $service = $appointment->service;
 
             $startTime = $validated['start_time'];
-            $endTime = Carbon::parse($validated['appointment_date'] . ' ' . $startTime)
+            $endTime = Carbon::parse($validated['appointment_date'].' '.$startTime)
                 ->addMinutes($service->duration)
                 ->format('H:i');
 
@@ -253,7 +261,7 @@ class AppointmentController extends Controller
                 'old_status' => $oldStatus,
                 'new_status' => $appointment->status,
                 'changed_by' => $user->user_id,
-                'reason' => 'Rescheduled: ' . $validated['reason'],
+                'reason' => 'Rescheduled: '.$validated['reason'],
                 'changed_at' => now(),
             ]);
 
@@ -267,14 +275,14 @@ class AppointmentController extends Controller
     public function cancel(Request $request, $id)
     {
         $appointment = Appointment::find($id);
-        if (!$appointment) {
+        if (! $appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
         $user = $request->user();
         if ($user->role === 'customer') {
             $customer = Customer::where('user_id', $user->user_id)->first();
-            if (!$customer || $appointment->customer_id !== $customer->customer_id) {
+            if (! $customer || $appointment->customer_id !== $customer->customer_id) {
                 return response()->json(['message' => 'Forbidden.'], 403);
             }
             if ($this->isLessThanTwoHoursBeforeStart($appointment)) {
@@ -285,7 +293,7 @@ class AppointmentController extends Controller
             }
         }
 
-        if (!in_array('cancelled', self::ALLOWED_TRANSITIONS[$appointment->status] ?? [], true)) {
+        if (! in_array('cancelled', self::ALLOWED_TRANSITIONS[$appointment->status] ?? [], true)) {
             return response()->json([
                 'message' => 'Appointment cannot be cancelled from current status.',
                 'code' => 'INVALID_STATUS_TRANSITION',
@@ -326,14 +334,14 @@ class AppointmentController extends Controller
     public function updateStatus(Request $request, $id)
     {
         $appointment = Appointment::find($id);
-        if (!$appointment) {
+        if (! $appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
         $user = $request->user();
         if ($user->role === 'stylist') {
             $stylist = Stylist::where('user_id', $user->user_id)->first();
-            if (!$stylist || $appointment->stylist_id !== $stylist->stylist_id) {
+            if (! $stylist || $appointment->stylist_id !== $stylist->stylist_id) {
                 return response()->json(['message' => 'Forbidden.'], 403);
             }
         }
@@ -344,7 +352,7 @@ class AppointmentController extends Controller
         ]);
 
         $allowed = self::ALLOWED_TRANSITIONS[$appointment->status] ?? [];
-        if (!in_array($validated['status'], $allowed, true)) {
+        if (! in_array($validated['status'], $allowed, true)) {
             return response()->json([
                 'message' => 'Status transition not allowed.',
                 'code' => 'INVALID_STATUS_TRANSITION',
@@ -377,7 +385,7 @@ class AppointmentController extends Controller
     public function history($id)
     {
         $appointment = Appointment::find($id);
-        if (!$appointment) {
+        if (! $appointment) {
             return response()->json(['message' => 'Appointment not found.'], 404);
         }
 
@@ -396,7 +404,7 @@ class AppointmentController extends Controller
         ?int $ignoreAppointmentId = null
     ) {
         // 1. Stylist offers the service
-        if (!$stylist->services()->where('services.service_id', $service->service_id)->exists()) {
+        if (! $stylist->services()->where('services.service_id', $service->service_id)->exists()) {
             return response()->json([
                 'message' => 'Stylist does not offer the selected service.',
                 'code' => 'STYLIST_NOT_OFFERING_SERVICE',
@@ -410,7 +418,7 @@ class AppointmentController extends Controller
             ->first();
 
         if (
-            !$workingHour ||
+            ! $workingHour ||
             $workingHour->is_day_off ||
             $startTime < substr($workingHour->start_time, 0, 5) ||
             $endTime > substr($workingHour->end_time, 0, 5)
@@ -429,12 +437,12 @@ class AppointmentController extends Controller
             ->lockForUpdate()
             ->get();
 
-        $newStart = Carbon::parse($date . ' ' . $startTime);
-        $newEnd = Carbon::parse($date . ' ' . $endTime);
+        $newStart = Carbon::parse($date.' '.$startTime);
+        $newEnd = Carbon::parse($date.' '.$endTime);
 
         foreach ($existing as $appt) {
-            $oldStart = Carbon::parse($date . ' ' . $appt->start_time);
-            $oldEnd = Carbon::parse($date . ' ' . $appt->end_time);
+            $oldStart = Carbon::parse($date.' '.$appt->start_time);
+            $oldEnd = Carbon::parse($date.' '.$appt->end_time);
 
             if ($newStart->lt($oldEnd) && $newEnd->gt($oldStart)) {
                 return response()->json([
@@ -450,7 +458,8 @@ class AppointmentController extends Controller
 
     private function isLessThanTwoHoursBeforeStart(Appointment $appointment): bool
     {
-        $start = Carbon::parse($appointment->appointment_date->format('Y-m-d') . ' ' . $appointment->start_time);
+        $start = Carbon::parse($appointment->appointment_date->format('Y-m-d').' '.$appointment->start_time);
+
         return now()->diffInMinutes($start, false) < 120;
     }
 
@@ -461,12 +470,15 @@ class AppointmentController extends Controller
         }
         if ($user->role === 'stylist') {
             $stylist = Stylist::where('user_id', $user->user_id)->first();
+
             return $stylist && $appointment->stylist_id === $stylist->stylist_id;
         }
         if ($user->role === 'customer') {
             $customer = Customer::where('user_id', $user->user_id)->first();
+
             return $customer && $appointment->customer_id === $customer->customer_id;
         }
+
         return false;
     }
 }

@@ -21,12 +21,16 @@ class AvailabilityController extends Controller
         ]);
 
         $service = Service::findOrFail($validated['service_id']);
-        $stylist = Stylist::findOrFail($validated['stylist_id']);
+        $stylist = Stylist::where('is_active', true)
+            ->whereKey($validated['stylist_id'])
+            ->whereHas('services', fn ($query) => $query->whereKey($service->service_id))
+            ->first();
 
-        if (!$stylist->services()->where('services.service_id', $service->service_id)->exists()) {
+        if (! $stylist) {
             return response()->json([
-                'message' => 'Stylist does not offer the selected service.',
+                'message' => 'The selected stylist is inactive or does not offer this service.',
                 'code' => 'STYLIST_NOT_OFFERING_SERVICE',
+                'errors' => ['stylist_id' => ['Choose an active stylist who offers this service.']],
             ], 422);
         }
 
@@ -35,7 +39,7 @@ class AvailabilityController extends Controller
             ->where('day_of_week', $dayOfWeek)
             ->first();
 
-        if (!$workingHour || $workingHour->is_day_off) {
+        if (! $workingHour || $workingHour->is_day_off) {
             return response()->json([
                 'data' => [
                     'date' => $validated['date'],
@@ -54,8 +58,8 @@ class AvailabilityController extends Controller
             ->whereIn('status', ['confirmed', 'checked_in', 'in_service'])
             ->get(['start_time', 'end_time']);
 
-        $workStart = Carbon::parse($validated['date'] . ' ' . $workingHour->start_time);
-        $workEnd = Carbon::parse($validated['date'] . ' ' . $workingHour->end_time);
+        $workStart = Carbon::parse($validated['date'].' '.$workingHour->start_time);
+        $workEnd = Carbon::parse($validated['date'].' '.$workingHour->end_time);
         $duration = $service->duration;
 
         $slots = [];
@@ -66,12 +70,13 @@ class AvailabilityController extends Controller
             $slotEnd = $cursor->copy()->addMinutes($duration);
 
             $overlaps = $blocked->contains(function ($appt) use ($validated, $slotStart, $slotEnd) {
-                $bStart = Carbon::parse($validated['date'] . ' ' . $appt->start_time);
-                $bEnd = Carbon::parse($validated['date'] . ' ' . $appt->end_time);
+                $bStart = Carbon::parse($validated['date'].' '.$appt->start_time);
+                $bEnd = Carbon::parse($validated['date'].' '.$appt->end_time);
+
                 return $slotStart->lt($bEnd) && $slotEnd->gt($bStart);
             });
 
-            if (!$overlaps) {
+            if (! $overlaps) {
                 $slots[] = [
                     'start_time' => $slotStart->format('H:i'),
                     'end_time' => $slotEnd->format('H:i'),

@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\Route;
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::post('/auth/login', [AuthController::class, 'login']);
 
-
 Route::post('/auth/social/complete', [SocialAuthController::class, 'complete']);
 
 // Login with Google and Facebook
@@ -44,9 +43,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::delete('/services/{id}', [ServiceController::class, 'destroy']);
     });
 
+    // Creating a stylist is available to the front desk; account and schedule
+    // administration remains restricted to admins.
+    Route::middleware('role:admin,receptionist')->post('/stylists', [StylistController::class, 'store']);
+
     // Stylists & Working Hours (admin only)
     Route::middleware('role:admin')->group(function () {
-        Route::post('/stylists', [StylistController::class, 'store']);
         Route::put('/stylists/{id}', [StylistController::class, 'update']);
         Route::delete('/stylists/{id}', [StylistController::class, 'destroy']);
         Route::put('/stylists/{id}/services', [StylistController::class, 'updateServices']);

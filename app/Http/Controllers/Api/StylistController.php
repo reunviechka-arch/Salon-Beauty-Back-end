@@ -13,14 +13,19 @@ class StylistController extends Controller
 {
     public function index(Request $request)
     {
+        $validated = $request->validate([
+            'service_id' => 'sometimes|required|integer|exists:services,service_id',
+            'page' => 'sometimes|integer|min:1',
+            'per_page' => 'sometimes|integer|min:1|max:100',
+        ]);
         $query = Stylist::where('is_active', true);
 
-        if ($request->filled('service_id')) {
-            $serviceId = $request->service_id;
+        if (isset($validated['service_id'])) {
+            $serviceId = $validated['service_id'];
             $query->whereHas('services', fn ($q) => $q->where('services.service_id', $serviceId));
         }
 
-        $perPage = (int) $request->input('per_page', 15);
+        $perPage = (int) ($validated['per_page'] ?? 15);
         $paginated = $query->orderBy('stylist_id')->paginate($perPage);
 
         return response()->json([
@@ -36,7 +41,7 @@ class StylistController extends Controller
     public function show($id)
     {
         $stylist = Stylist::with(['services', 'workingHours'])->find($id);
-        if (!$stylist) {
+        if (! $stylist) {
             return response()->json(['message' => 'Stylist not found.'], 404);
         }
 
@@ -85,7 +90,7 @@ class StylistController extends Controller
     public function update(Request $request, $id)
     {
         $stylist = Stylist::find($id);
-        if (!$stylist) {
+        if (! $stylist) {
             return response()->json(['message' => 'Stylist not found.'], 404);
         }
 
@@ -110,7 +115,7 @@ class StylistController extends Controller
     public function destroy($id)
     {
         $stylist = Stylist::find($id);
-        if (!$stylist) {
+        if (! $stylist) {
             return response()->json(['message' => 'Stylist not found.'], 404);
         }
 
@@ -128,7 +133,7 @@ class StylistController extends Controller
     public function updateServices(Request $request, $id)
     {
         $stylist = Stylist::find($id);
-        if (!$stylist) {
+        if (! $stylist) {
             return response()->json(['message' => 'Stylist not found.'], 404);
         }
 
@@ -151,7 +156,7 @@ class StylistController extends Controller
     public function workingHours($id)
     {
         $stylist = Stylist::find($id);
-        if (!$stylist) {
+        if (! $stylist) {
             return response()->json(['message' => 'Stylist not found.'], 404);
         }
 
@@ -164,7 +169,7 @@ class StylistController extends Controller
     public function updateWorkingHours(Request $request, $id)
     {
         $stylist = Stylist::find($id);
-        if (!$stylist) {
+        if (! $stylist) {
             return response()->json(['message' => 'Stylist not found.'], 404);
         }
 
@@ -177,7 +182,7 @@ class StylistController extends Controller
         ]);
 
         foreach ($validated['hours'] as $idx => $row) {
-            if (!$row['is_day_off'] && $row['end_time'] <= $row['start_time']) {
+            if (! $row['is_day_off'] && $row['end_time'] <= $row['start_time']) {
                 return response()->json([
                     'message' => 'Validation error.',
                     'errors' => ["hours.{$idx}.end_time" => ['The end time must be after start time.']],

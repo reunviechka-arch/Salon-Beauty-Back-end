@@ -18,6 +18,7 @@ class Appointment extends Model
         'end_time',
         'status',
         'cancellation_reason',
+        'notes',
     ];
 
     protected $casts = [
